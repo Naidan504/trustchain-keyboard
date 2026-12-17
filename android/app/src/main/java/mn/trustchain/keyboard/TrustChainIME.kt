@@ -23,10 +23,16 @@ class TrustChainIME : InputMethodService(), KeyboardView.Listener {
     private var lastShiftTap = 0L
     private var lastSpaceAt = 0L
     private var numericField = false // number fields open on symbols and stay there
+    // Autocorrect on space; backspace right after a correction puts the typed word back (and that word is then kept).
+    @Volatile private var ac: Autocorrect? = null
+    private var lastFix: Pair<String, String>? = null // typed, fixed
+    private var keepWord: String? = null
 
     override fun onCreate() {
         super.onCreate()
         layout = Layout.parse(assets.open("layout.json").bufferedReader().use { it.readText() })
+        val rows = layout.letters.take(3).map { r -> r.filter { it.type == KeyDef.Type.CHAR } }
+        Thread { ac = runCatching { Autocorrect(rows, assets.open("words.tsv").bufferedReader().use { it.readText() }) }.getOrNull() }.start()
     }
 
     override fun onCreateInputView(): View = KeyboardView(this, layout, this).also { view = it }
@@ -69,6 +75,7 @@ class TrustChainIME : InputMethodService(), KeyboardView.Listener {
                 ic.commitText(". ", 1)
                 lastSpaceAt = 0
             } else {
+                autocorrect()
                 ic.commitText(" ", 1)
                 lastSpaceAt = now
             }
@@ -77,15 +84,51 @@ class TrustChainIME : InputMethodService(), KeyboardView.Listener {
         } else {
             ic.commitText(text, 1)
             lastSpaceAt = 0
+            lastFix = null
             val v = view
             if (v != null && v.shift == KeyboardView.Shift.ONCE) v.shift = KeyboardView.Shift.OFF
         }
         updateAutoShift()
     }
 
+    private fun autocorrectOn(): Boolean {
+        val t = currentInputEditorInfo?.inputType ?: return false
+        if ((t and InputType.TYPE_MASK_CLASS) != InputType.TYPE_CLASS_TEXT) return false
+        if ((t and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) != 0) return false
+        val v = t and InputType.TYPE_MASK_VARIATION
+        return v !in setOf(InputType.TYPE_TEXT_VARIATION_PASSWORD, InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+            InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD, InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+            InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_URI)
+    }
+
+    /** Replace the word just before the cursor with the dictionary's best guess (called before the space is typed). */
+    private fun autocorrect() {
+        lastFix = null
+        val a = ac ?: return
+        if (!autocorrectOn()) return
+        val ic = currentInputConnection ?: return
+        val before = ic.getTextBeforeCursor(48, 0)?.toString() ?: return
+        val word = before.takeLastWhile { it.isLetter() }
+        if (word.isEmpty()) return
+        if (word.lowercase() == keepWord) { keepWord = null; return }
+        val fixed = a.fix(word) ?: return
+        ic.deleteSurroundingText(word.length, 0)
+        ic.commitText(fixed, 1)
+        lastFix = Pair(word, fixed)
+    }
+
     override fun onBackspace() {
         val ic = currentInputConnection ?: return
         lastSpaceAt = 0
+        val f = lastFix
+        lastFix = null
+        if (f != null && ic.getTextBeforeCursor(f.second.length + 1, 0)?.toString() == f.second + " ") {
+            ic.deleteSurroundingText(f.second.length + 1, 0)
+            ic.commitText(f.first, 1)
+            keepWord = f.first.lowercase()
+            updateAutoShift()
+            return
+        }
         val selected = ic.getSelectedText(0)
         if (!TextUtils.isEmpty(selected)) {
             ic.commitText("", 1)
@@ -115,6 +158,7 @@ class TrustChainIME : InputMethodService(), KeyboardView.Listener {
 
     override fun onCursor(offset: Int) {
         lastSpaceAt = 0
+        lastFix = null
         val code = if (offset < 0) android.view.KeyEvent.KEYCODE_DPAD_LEFT else android.view.KeyEvent.KEYCODE_DPAD_RIGHT
         repeat(abs(offset)) { sendDownUpKeyEvents(code) }
     }

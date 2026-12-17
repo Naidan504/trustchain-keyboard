@@ -9,6 +9,10 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     private var lastSpaceAt = Date.distantPast
     private var lastKeyboardType: UIKeyboardType?
     private var numericField = false // number pads open on symbols and stay there
+    // Autocorrect on space; backspace right after a correction puts the typed word back (and that word is then kept).
+    private var ac: Autocorrect?
+    private var lastFix: (typed: String, fixed: String)?
+    private var keepWord: String?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -16,6 +20,12 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         kb.delegate = self
         kb.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(kb)
+        let rows = kb.layout.letters.prefix(3).map { $0.filter { $0.kind == .char }.map { (k: $0.text, long: $0.long) } }
+        let url = Bundle(for: KeyboardViewController.self).url(forResource: "words", withExtension: "tsv")
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let ac = Autocorrect(letters: Array(rows), wordsURL: url)
+            DispatchQueue.main.async { self?.ac = ac }
+        }
         NSLayoutConstraint.activate([
             kb.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             kb.trailingAnchor.constraint(equalTo: view.trailingAnchor),
@@ -100,6 +110,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
                 proxy.insertText(". ")
                 lastSpaceAt = .distantPast
             } else {
+                autocorrect(before)
                 proxy.insertText(" ")
                 lastSpaceAt = Date()
             }
@@ -107,12 +118,43 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         } else {
             proxy.insertText(text)
             lastSpaceAt = .distantPast
+            lastFix = nil
             if kb.shift == .once { kb.shift = .off }
         }
         updateAutoShift()
     }
 
+    private var autocorrectOn: Bool {
+        let p = textDocumentProxy
+        if p.autocorrectionType == .no || p.isSecureTextEntry == true { return false }
+        if let t = p.keyboardType, [.emailAddress, .URL, .webSearch, .asciiCapable, .numberPad, .decimalPad, .phonePad].contains(t) { return false }
+        return true
+    }
+
+    /// Replace the word just before the cursor with the dictionary's best guess (called before the space is typed).
+    private func autocorrect(_ before: String) {
+        lastFix = nil
+        guard let ac = ac, autocorrectOn else { return }
+        let word = String(before.reversed().prefix { $0.isLetter }.reversed())
+        if word.isEmpty { return }
+        if word.lowercased() == keepWord { keepWord = nil; return }
+        guard let fixed = ac.fix(word) else { return }
+        for _ in 0..<word.count { textDocumentProxy.deleteBackward() }
+        textDocumentProxy.insertText(fixed)
+        lastFix = (word, fixed)
+    }
+
     func kbBackspace() {
+        if let f = lastFix, (textDocumentProxy.documentContextBeforeInput ?? "").hasSuffix(f.fixed + " ") {
+            for _ in 0..<(f.fixed.count + 1) { textDocumentProxy.deleteBackward() }
+            textDocumentProxy.insertText(f.typed)
+            keepWord = f.typed.lowercased()
+            lastFix = nil
+            lastSpaceAt = .distantPast
+            updateAutoShift()
+            return
+        }
+        lastFix = nil
         textDocumentProxy.deleteBackward()
         lastSpaceAt = .distantPast
         updateAutoShift()
@@ -140,6 +182,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     func kbCursor(_ offset: Int) {
         textDocumentProxy.adjustTextPosition(byCharacterOffset: offset)
+        lastFix = nil
         lastSpaceAt = .distantPast
     }
 
