@@ -11,6 +11,7 @@ import android.text.TextUtils
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import kotlin.math.abs
 
 /**
  * The system keyboard service. It has no network access (no INTERNET permission) and stores nothing typed.
@@ -21,6 +22,7 @@ class TrustChainIME : InputMethodService(), KeyboardView.Listener {
     private var view: KeyboardView? = null
     private var lastShiftTap = 0L
     private var lastSpaceAt = 0L
+    private var numericField = false // number fields open on symbols and stay there
 
     override fun onCreate() {
         super.onCreate()
@@ -35,7 +37,8 @@ class TrustChainIME : InputMethodService(), KeyboardView.Listener {
         lastShiftTap = 0
         val v = view ?: return
         val cls = (info?.inputType ?: 0) and InputType.TYPE_MASK_CLASS
-        v.symbolsMode = cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE
+        numericField = cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE
+        v.symbolsMode = numericField
         v.shift = KeyboardView.Shift.OFF
         updateAutoShift()
     }
@@ -69,6 +72,8 @@ class TrustChainIME : InputMethodService(), KeyboardView.Listener {
                 ic.commitText(" ", 1)
                 lastSpaceAt = now
             }
+            val v = view
+            if (v != null && v.symbolsMode && !numericField) v.symbolsMode = false // as on iPhone: space returns to letters
         } else {
             ic.commitText(text, 1)
             lastSpaceAt = 0
@@ -106,6 +111,16 @@ class TrustChainIME : InputMethodService(), KeyboardView.Listener {
 
     override fun onSymbols(on: Boolean) {
         view?.symbolsMode = on
+    }
+
+    override fun onCursor(offset: Int) {
+        lastSpaceAt = 0
+        val code = if (offset < 0) android.view.KeyEvent.KEYCODE_DPAD_LEFT else android.view.KeyEvent.KEYCODE_DPAD_RIGHT
+        repeat(abs(offset)) { sendDownUpKeyEvents(code) }
+    }
+
+    override fun onPage(second: Boolean) {
+        view?.page2 = second
     }
 
     override fun onSwitch() {

@@ -8,6 +8,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     private var lastShiftTap = Date.distantPast
     private var lastSpaceAt = Date.distantPast
     private var lastKeyboardType: UIKeyboardType?
+    private var numericField = false // number pads open on symbols and stay there
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -57,7 +58,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         kb.dark = proxyDark || traitCollection.userInterfaceStyle == .dark
         let keyboardType = textDocumentProxy.keyboardType
         if keyboardType != lastKeyboardType {
-            kb.symbolsMode = keyboardType.map { [.numberPad, .decimalPad, .phonePad, .numbersAndPunctuation].contains($0) } ?? false
+            numericField = keyboardType.map { [.numberPad, .decimalPad, .phonePad, .numbersAndPunctuation].contains($0) } ?? false
+            kb.symbolsMode = numericField
             lastKeyboardType = keyboardType
         }
     }
@@ -101,6 +103,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
                 proxy.insertText(" ")
                 lastSpaceAt = Date()
             }
+            if kb.symbolsMode && !numericField { kb.symbolsMode = false } // as on iPhone: space returns to letters
         } else {
             proxy.insertText(text)
             lastSpaceAt = .distantPast
@@ -133,6 +136,15 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     func kbGlobe(from view: UIView, with event: UIEvent?) {
         // Tap = next keyboard, long-press = list (the system decides from the touch events).
         if let event = event { handleInputModeList(from: view, with: event) } else { advanceToNextInputMode() }
+    }
+
+    func kbCursor(_ offset: Int) {
+        textDocumentProxy.adjustTextPosition(byCharacterOffset: offset)
+        lastSpaceAt = .distantPast
+    }
+
+    func kbPage(_ second: Bool) {
+        kb.page2 = second
     }
 
     func kbEnter() {

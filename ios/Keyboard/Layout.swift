@@ -1,27 +1,30 @@
 import UIKit
 
 /// One key on screen. `text` is what a tap types; `long` is what the long-press popup offers.
+/// `page` keys switch the symbol pages (text "1" = 123 page, "2" = #+= page).
 struct KeyDef {
-    enum Kind { case char, shift, backspace, symbols, letters, globe, space, enter }
+    enum Kind { case char, shift, backspace, symbols, letters, page, globe, space, enter }
     let kind: Kind
     var text: String = ""
     var label: String = ""
     var long: [String] = []
     var weight: CGFloat = 1
+    var longMs: Int? = nil
 }
 
 /// Parsed spec/layout.json (bundled as layout.json, the same file Android and the web use).
 struct Layout {
     let letters: [[KeyDef]]
-    let symbols: [[KeyDef]]
+    let symbols: [[KeyDef]]   // 123 page
+    let symbols2: [[KeyDef]]  // #+= page
     let longPressMs: Int
     let fillRows: Bool
     let iphone: Bool
     let brand: String
 
     private struct Spec: Decodable {
-        struct Key: Decodable { let k: String; let long: [String]? }
-        struct Bottom: Decodable { let type: String; let k: String?; let label: String?; let long: [String]? }
+        struct Key: Decodable { let k: String; let long: [String]?; let ms: Int? }
+        struct Bottom: Decodable { let type: String; let label: String?; let w: Double? }
         struct TopBar: Decodable { let brand: String? }
         let longPressMs: Int?
         let fillRows: Bool?
@@ -31,6 +34,7 @@ struct Layout {
         let letters: [[Key]]
         let bottom: [Bottom]
         let symbols: [[String]]
+        let symbols2: [[String]]?
         let symbolsLong: [String: [String]]?
         let topBar: TopBar?
     }
@@ -42,45 +46,46 @@ struct Layout {
             fatalError("layout.json missing or invalid")
         }
 
+        // Apple's bottom row: 123 / (🌐) / space / return. Space takes what the other keys leave of 10 key widths.
         func bottomRow(symbolsMode: Bool) -> [KeyDef] {
-            // iPhone mode: Apple's bottom row (123 / space / . / return) at Apple's widths; comma is on the full stop's long-press.
-            if spec.iphone == true {
-                let dot = spec.bottom.first { $0.type == "char" && $0.k == "." }
-                var row = [symbolsMode ? KeyDef(kind: .letters, label: "АБВ", weight: 2.5) : KeyDef(kind: .symbols, label: "123", weight: 2.5)]
-                if withGlobe { row.append(KeyDef(kind: .globe, label: "🌐", weight: 1)) }
-                row.append(KeyDef(kind: .space, text: " ", label: "", weight: withGlobe ? 3.8 : 4.8))
-                row.append(KeyDef(kind: .char, text: ".", label: ".", long: dot?.long ?? [","]))
-                row.append(KeyDef(kind: .enter, label: "⏎", weight: 1.7))
-                return row
-            }
-            return spec.bottom.compactMap { b in
+            var row: [KeyDef] = []
+            var spaceAt: Int?
+            for b in spec.bottom {
+                let w = CGFloat(b.w ?? 1)
                 switch b.type {
-                case "symbols":
-                    return symbolsMode ? KeyDef(kind: .letters, label: "АБВ", weight: 1.5)
-                                       : KeyDef(kind: .symbols, label: b.label ?? "?123", weight: 1.5)
-                case "switch":
-                    return withGlobe ? KeyDef(kind: .globe, label: "🌐") : nil
-                case "space":
-                    return KeyDef(kind: .space, text: " ", label: b.label ?? "", weight: withGlobe ? 4.5 : 5.5)
-                case "enter":
-                    return KeyDef(kind: .enter, label: "⏎", weight: 1.5)
-                default:
-                    return KeyDef(kind: .char, text: b.k ?? "", label: b.k ?? "", long: b.long ?? [])
+                case "symbols": row.append(symbolsMode ? KeyDef(kind: .letters, label: "АБВ", weight: w) : KeyDef(kind: .symbols, label: b.label ?? "123", weight: w))
+                case "switch": if withGlobe { row.append(KeyDef(kind: .globe, label: "🌐", weight: w)) }
+                case "space": spaceAt = row.count; row.append(KeyDef(kind: .space, text: " ", label: b.label ?? ""))
+                case "enter": row.append(KeyDef(kind: .enter, label: "⏎", weight: w))
+                default: break
                 }
             }
+            if let i = spaceAt { row[i].weight = max(2, 10 - row.enumerated().filter { $0.offset != i }.reduce(0) { $0 + $1.element.weight }) }
+            return row
         }
 
-        var letters = spec.letters.map { row in row.map { KeyDef(kind: .char, text: $0.k, label: $0.k, long: $0.long ?? []) } }
+        var letters = spec.letters.map { row in row.map { KeyDef(kind: .char, text: $0.k, label: $0.k, long: $0.long ?? [], longMs: $0.ms) } }
         let edge = CGFloat(spec.row3?.w ?? 1.4) // shift / backspace width in keys (iPhone: 1.5)
         letters[letters.count - 1].insert(KeyDef(kind: .shift, label: "⇧", weight: edge), at: 0)
         letters[letters.count - 1].append(KeyDef(kind: .backspace, label: "⌫", weight: edge))
 
-        var symbols = spec.symbols.map { row in row.map { KeyDef(kind: .char, text: $0, label: $0, long: spec.symbolsLong?[$0] ?? []) } }
-        symbols[symbols.count - 1].append(KeyDef(kind: .backspace, label: "⌫", weight: 1.4))
-
+        // A symbol page: rows of characters; the last row gets the page key on the left and backspace on the right,
+        // its 5 punctuation keys widened to fill the row (as on Apple's keyboard).
+        func page(_ rows: [[String]], key: KeyDef) -> [[KeyDef]] {
+            var out = rows.map { row in row.map { KeyDef(kind: .char, text: $0, label: $0, long: spec.symbolsLong?[$0] ?? []) } }
+            let n = out[out.count - 1].count
+            let side: CGFloat = 1.5, each = n > 0 ? (10 - 2 * side) / CGFloat(n) : 1
+            for i in out[out.count - 1].indices { out[out.count - 1][i].weight = max(1, each) }
+            var pk = key; pk.weight = side
+            out[out.count - 1].insert(pk, at: 0)
+            out[out.count - 1].append(KeyDef(kind: .backspace, label: "⌫", weight: side))
+            return out
+        }
+        let sym2 = spec.symbols2 ?? spec.symbols
         return Layout(
             letters: letters + [bottomRow(symbolsMode: false)],
-            symbols: symbols + [bottomRow(symbolsMode: true)],
+            symbols: page(spec.symbols, key: KeyDef(kind: .page, text: "2", label: "#+=")) + [bottomRow(symbolsMode: true)],
+            symbols2: page(sym2, key: KeyDef(kind: .page, text: "1", label: "123")) + [bottomRow(symbolsMode: true)],
             longPressMs: spec.longPressMs ?? 300,
             fillRows: spec.fillRows ?? false,
             iphone: spec.iphone ?? false,

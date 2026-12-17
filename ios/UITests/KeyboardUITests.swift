@@ -129,14 +129,14 @@ final class KeyboardUITests: XCTestCase {
             let y = 7.6 * k - (rowH - keyH) / 2 + rowH * (CGFloat(row) + 0.5)
             return ourKeyboard.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y))
         }
-        // Row 2 (index 1): й б ө а х р о л д (9 keys; ю and п are long-press on д)
+        // Row 2 (index 1): й б ө а х р о л д (9 keys; в is the long-press on д)
         key(row: 1, index: 3, keysInRow: 9).tap()   // а → "А" (auto-capital at the start)
         key(row: 1, index: 7, keysInRow: 9).tap()   // л
         key(row: 1, index: 8, keysInRow: 9).tap()   // д
-        key(row: 1, index: 8, keysInRow: 9).press(forDuration: 0.8) // hold д → popup, first option ю, release types it
+        key(row: 1, index: 8, keysInRow: 9).press(forDuration: 0.8) // hold д → popup, first option в, release types it
         sleep(1)
         shot("4-typed", app)
-        XCTAssertEqual(field.value as? String, "Алдю")
+        XCTAssertEqual(field.value as? String, "Алдв")
     }
 
     func testAppStoreScreenshots() throws {

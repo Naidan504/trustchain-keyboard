@@ -1,8 +1,8 @@
 {
   "name": "TrustChain Keyboard",
   "version": 1,
-  "about": "Single source of truth for every platform. Experiment (layout-12col): Cyrillic letters in the English iPhone layout (10 / 9 / shift + 7 + backspace). Long-press: е→к, й→ы, б→п, д→ю, ч→я, ь→в ъ. ф and щ are left out (omitted). iphone: Apple's key sizes so nothing moves when switching keyboards.",
-  "longPressMs": 300,
+  "about": "Single source of truth for every platform. Cyrillic letters in the English iPhone layout (10 / 9 / shift + 7 + backspace); every non-letter key and page as on Apple's English keyboard (123 and #+= pages, bottom row 123 / space / return). Long-press: е→к, й→ы, б→п, д→в, ч→я, ь→ю в ъ. ф and щ are left out (omitted). Space: double tap types \". \", slide moves the cursor. iphone: Apple's key sizes so nothing moves when switching keyboards.",
+  "longPressMs": 220,
   "letters": [
     [
       {
@@ -36,7 +36,8 @@
         "k": "е",
         "long": [
           "к"
-        ]
+        ],
+        "ms": 170
       }
     ],
     [
@@ -73,7 +74,7 @@
       {
         "k": "д",
         "long": [
-          "ю"
+          "в"
         ]
       }
     ],
@@ -102,6 +103,7 @@
       {
         "k": "ь",
         "long": [
+          "ю",
           "в",
           "ъ"
         ]
@@ -116,43 +118,24 @@
   "bottom": [
     {
       "type": "symbols",
-      "label": "?123"
+      "label": "123",
+      "w": 2.5
     },
     {
       "type": "switch",
       "label": "🌐",
+      "w": 1.25,
       "about": "next keyboard / input method; hidden on iOS when the system shows its own globe key"
     },
     {
-      "type": "char",
-      "k": ",",
-      "long": [
-        "!",
-        "?",
-        ";",
-        ":",
-        "-"
-      ]
-    },
-    {
       "type": "space",
-      "label": ""
-    },
-    {
-      "type": "char",
-      "k": ".",
-      "long": [
-        ",",
-        "?",
-        "!",
-        "…",
-        "\"",
-        "'"
-      ]
+      "label": "",
+      "about": "takes the rest of the row; double tap = \". \"; slide = move the cursor"
     },
     {
       "type": "enter",
-      "label": "⏎"
+      "label": "⏎",
+      "w": 2.5
     }
   ],
   "symbols": [
@@ -169,51 +152,79 @@
       "0"
     ],
     [
-      "@",
-      "#",
-      "₮",
-      "%",
-      "&",
       "-",
-      "+",
-      "(",
-      ")",
-      "/"
-    ],
-    [
-      "*",
-      "\"",
-      "'",
+      "/",
       ":",
       ";",
-      "!",
+      "(",
+      ")",
+      "₮",
+      "&",
+      "@",
+      "\""
+    ],
+    [
+      ".",
+      ",",
       "?",
-      "_",
-      "№"
+      "!",
+      "'"
     ]
   ],
   "symbolsLong": {
     "₮": [
       "$",
       "€",
-      "₽",
-      "¥"
+      "£",
+      "¥",
+      "₽"
     ],
     "-": [
       "–",
-      "—"
+      "—",
+      "•"
+    ],
+    "/": [
+      "\\"
+    ],
+    "&": [
+      "§"
     ],
     "\"": [
       "«",
       "»",
+      "„",
       "“",
       "”"
+    ],
+    "'": [
+      "‘",
+      "’",
+      "`"
+    ],
+    ".": [
+      "…"
     ],
     "?": [
       "¿"
     ],
     "!": [
       "¡"
+    ],
+    "0": [
+      "°"
+    ],
+    "#": [
+      "№"
+    ],
+    "%": [
+      "‰"
+    ],
+    "€": [
+      "₮",
+      "$",
+      "£",
+      "¥"
     ]
   },
   "topBar": {
@@ -235,5 +246,40 @@
   "omitted": [
     "ф",
     "щ"
-  ]
+  ],
+  "about_ms": "longPressMs: hold time before a popup opens. A key's own \"ms\" overrides it (е→к is the most used long-press after в and ы).",
+  "symbols2": [
+    [
+      "[",
+      "]",
+      "{",
+      "}",
+      "#",
+      "%",
+      "^",
+      "*",
+      "+",
+      "="
+    ],
+    [
+      "_",
+      "\\",
+      "|",
+      "~",
+      "<",
+      ">",
+      "€",
+      "£",
+      "¥",
+      "•"
+    ],
+    [
+      ".",
+      ",",
+      "?",
+      "!",
+      "'"
+    ]
+  ],
+  "symbolsAbout": "Apple's English 123 page (₮ in the $ place, as Apple puts the local currency there) and #+= page. Row 3: page key, these 5, backspace. Space on a symbol page types a space and returns to letters, as on iPhone."
 }

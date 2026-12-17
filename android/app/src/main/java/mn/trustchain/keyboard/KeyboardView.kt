@@ -30,6 +30,8 @@ class KeyboardView(context: Context, private val layout: Layout, private val lis
         fun onSwitch()
         fun onSwitchPicker()
         fun onEnter()
+        fun onCursor(offset: Int)
+        fun onPage(second: Boolean)
         fun onShare()
         fun onBrand()
     }
@@ -39,6 +41,8 @@ class KeyboardView(context: Context, private val layout: Layout, private val lis
     var shift = Shift.OFF
         set(v) { if (field != v) { field = v; invalidate() } }
     var symbolsMode = false
+        set(v) { if (field != v) { field = v; page2 = false; rebuild(); invalidate() } }
+    var page2 = false // #+= page
         set(v) { if (field != v) { field = v; rebuild(); invalidate() } }
 
     private class KeyRect(val def: KeyDef, val rect: RectF, val row: Int)
@@ -84,6 +88,12 @@ class KeyboardView(context: Context, private val layout: Layout, private val lis
     private var popupSel = 0
     private var popupStartX = 0f
     private var longFired = false
+    // Space bar: slide sideways to move the cursor (as on Apple's keyboard), no space typed then.
+    private var cursorMode = false
+    private var cursorAnchorX = 0f
+    private val cursorStart get() = 12 * dp
+    private val cursorStep get() = 9 * dp
+    private fun longDelay(k: KeyDef) = k.longMs ?: layout.longPressMs
     private val handler = Handler(Looper.getMainLooper())
     private val longPress = Runnable { onLongPress() }
     private val repeat = object : Runnable {
@@ -99,14 +109,14 @@ class KeyboardView(context: Context, private val layout: Layout, private val lis
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
-        val rows = (if (symbolsMode) layout.symbols else layout.letters).size
+        val rows = rowsNow.size
         setMeasuredDimension(w, (barH + rows * rowH + gap).roundToInt())
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) = rebuild()
 
     private fun rebuild() {
-        val rows = if (symbolsMode) layout.symbols else layout.letters
+        val rows = rowsNow
         val w = width.toFloat()
         if (w <= 0f) return
         val out = ArrayList<KeyRect>()
@@ -207,7 +217,7 @@ class KeyboardView(context: Context, private val layout: Layout, private val lis
     }
 
     // Visual bounds of a centred row's edge keys (touch area is stretched to the screen edge).
-    private val rowsNow get() = if (symbolsMode) layout.symbols else layout.letters
+    private val rowsNow get() = if (!symbolsMode) layout.letters else if (page2) layout.symbols2 else layout.symbols
     private fun rowUnit(row: Int): Float {
         val total = rowsNow[row].sumOf { it.weight.toDouble() }.toFloat()
         return if (layout.fillRows) width / total else minOf(width / total, width / 10f)
@@ -301,12 +311,14 @@ class KeyboardView(context: Context, private val layout: Layout, private val lis
         active = k
         performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         when (k.def.type) {
-            KeyDef.Type.CHAR -> if (k.def.long.isNotEmpty()) handler.postDelayed(longPress, layout.longPressMs)
+            KeyDef.Type.CHAR -> if (k.def.long.isNotEmpty()) handler.postDelayed(longPress, longDelay(k.def))
             KeyDef.Type.BACKSPACE -> { listener.onBackspace(); handler.postDelayed(repeat, 380) }
             KeyDef.Type.SWITCH -> handler.postDelayed(longPress, 450)
             else -> {}
         }
         popupStartX = x
+        cursorMode = false
+        cursorAnchorX = x
         invalidate()
     }
 
@@ -315,6 +327,14 @@ class KeyboardView(context: Context, private val layout: Layout, private val lis
         if (opts != null) {
             val sel = (popupInitial() + ((x - popupStartX) / popupCellW).roundToInt()).coerceIn(0, opts.size - 1)
             if (sel != popupSel) { popupSel = sel; invalidate() }
+            return
+        }
+        val cur0 = active
+        if (cur0 != null && cur0.def.type == KeyDef.Type.SPACE) {
+            val dx = x - cursorAnchorX
+            if (!cursorMode && abs(dx) >= cursorStart) { cursorMode = true; cursorAnchorX = x; return }
+            val n = if (cursorMode) (dx / cursorStep).toInt() else 0
+            if (n != 0) { listener.onCursor(n); cursorAnchorX += n * cursorStep }
             return
         }
         // Anchor a future popup to the finger's position when it opens, even after a small drift.
@@ -327,7 +347,7 @@ class KeyboardView(context: Context, private val layout: Layout, private val lis
             handler.removeCallbacks(longPress)
             active = k
             popupStartX = x
-            if (k.def.long.isNotEmpty()) handler.postDelayed(longPress, layout.longPressMs)
+            if (k.def.long.isNotEmpty()) handler.postDelayed(longPress, longDelay(k.def))
             invalidate()
         }
     }
@@ -359,7 +379,8 @@ class KeyboardView(context: Context, private val layout: Layout, private val lis
         val bar = barTouch
         val k = active
         val opts = popup
-        activeId = -1; active = null; popup = null; barTouch = null
+        val slid = cursorMode
+        activeId = -1; active = null; popup = null; barTouch = null; cursorMode = false
         invalidate()
         if (!commit) return
         if (bar != null) {
@@ -371,10 +392,11 @@ class KeyboardView(context: Context, private val layout: Layout, private val lis
         if (longFired) return // switch key long-press already handled
         when (k.def.type) {
             KeyDef.Type.CHAR -> listener.onText(cased(k.def.text))
-            KeyDef.Type.SPACE -> listener.onText(" ")
+            KeyDef.Type.SPACE -> if (!slid) listener.onText(" ")
             KeyDef.Type.SHIFT -> listener.onShiftTap()
             KeyDef.Type.SYMBOLS -> listener.onSymbols(true)
             KeyDef.Type.LETTERS -> listener.onSymbols(false)
+            KeyDef.Type.PAGE -> listener.onPage(k.def.text == "2")
             KeyDef.Type.SWITCH -> listener.onSwitch()
             KeyDef.Type.ENTER -> listener.onEnter()
             KeyDef.Type.BACKSPACE -> {}

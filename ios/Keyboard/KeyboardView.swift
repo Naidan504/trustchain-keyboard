@@ -7,6 +7,8 @@ protocol KeyboardViewDelegate: AnyObject {
     func kbSymbols(_ on: Bool)
     func kbGlobe(from view: UIView, with event: UIEvent?)
     func kbEnter()
+    func kbCursor(_ offset: Int)
+    func kbPage(_ second: Bool)
 }
 
 /// The whole keyboard drawn in one view: brand bar, keys, press preview and the long-press popup.
@@ -18,7 +20,8 @@ final class KeyboardView: UIView, UIInputViewAudioFeedback {
     weak var delegate: KeyboardViewDelegate?
     var layout: Layout { didSet { rebuild() } }
     var shift: Shift = .off { didSet { if oldValue != shift { setNeedsDisplay() } } }
-    var symbolsMode = false { didSet { if oldValue != symbolsMode { rebuild() } } }
+    var symbolsMode = false { didSet { if oldValue != symbolsMode { page2 = false; rebuild() } } }
+    var page2 = false { didSet { if oldValue != page2 { rebuild() } } } // #+= page
     var dark = false { didSet { if oldValue != dark { setNeedsDisplay() } } }
 
     var enableInputClicksWhenVisible: Bool { true }
@@ -67,6 +70,10 @@ final class KeyboardView: UIView, UIInputViewAudioFeedback {
     private var longFired = false
     private var longTimer: Timer?
     private var repeatTimer: Timer?
+    // Space bar: slide sideways to move the cursor (as on Apple's keyboard), no space typed then.
+    private var cursorMode = false
+    private var cursorAnchorX: CGFloat = 0
+    private let cursorStart: CGFloat = 12, cursorStep: CGFloat = 9
 
     init(layout: Layout) {
         self.layout = layout
@@ -82,7 +89,7 @@ final class KeyboardView: UIView, UIInputViewAudioFeedback {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    var rows: [[KeyDef]] { symbolsMode ? layout.symbols : layout.letters }
+    var rows: [[KeyDef]] { symbolsMode ? (page2 ? layout.symbols2 : layout.symbols) : layout.letters }
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -165,8 +172,8 @@ final class KeyboardView: UIView, UIInputViewAudioFeedback {
         let k = keys[i]
         var r = k.rect.insetBy(dx: gapX, dy: gapY)
         // Apple draws shift and backspace 1.10 pitch wide at the outer edge, leaving a wider gap to the letters.
-        if layout.iphone && (k.def.kind == .shift || k.def.kind == .backspace) && r.width > p * 1.10 {
-            r = k.def.kind == .shift ? CGRect(x: r.minX, y: r.minY, width: p * 1.10, height: r.height)
+        if layout.iphone && (k.def.kind == .shift || k.def.kind == .page || k.def.kind == .backspace) && r.width > p * 1.10 {
+            r = k.def.kind != .backspace ? CGRect(x: r.minX, y: r.minY, width: p * 1.10, height: r.height)
                                      : CGRect(x: r.maxX - p * 1.10, y: r.minY, width: p * 1.10, height: r.height)
         }
         let pressed = active == i && popup == nil
@@ -243,11 +250,13 @@ final class KeyboardView: UIView, UIInputViewAudioFeedback {
         longFired = false
         popup = nil
         popupStartX = p.x
+        cursorMode = false
+        cursorAnchorX = p.x
         UIDevice.current.playInputClick()
         let k = keys[i].def
         switch k.kind {
         case .char where !k.long.isEmpty:
-            startLongTimer()
+            startLongTimer(k)
         case .backspace:
             delegate?.kbBackspace()
             repeatTimer = Timer.scheduledTimer(withTimeInterval: 0.38, repeats: false) { [weak self] _ in
@@ -261,9 +270,9 @@ final class KeyboardView: UIView, UIInputViewAudioFeedback {
         setNeedsDisplay()
     }
 
-    private func startLongTimer() {
+    private func startLongTimer(_ k: KeyDef) {
         longTimer?.invalidate()
-        longTimer = Timer.scheduledTimer(withTimeInterval: Double(layout.longPressMs) / 1000, repeats: false) { [weak self] _ in
+        longTimer = Timer.scheduledTimer(withTimeInterval: Double(k.longMs ?? layout.longPressMs) / 1000, repeats: false) { [weak self] _ in
             self?.onLongPress()
         }
     }
@@ -274,6 +283,16 @@ final class KeyboardView: UIView, UIInputViewAudioFeedback {
             if sel != popupSel { popupSel = sel; setNeedsDisplay() }
             return
         }
+        if let a = active, keys[a].def.kind == .space {
+            let dx = p.x - cursorAnchorX
+            if !cursorMode, abs(dx) >= cursorStart { cursorMode = true; cursorAnchorX = p.x; setNeedsDisplay(); return }
+            let n = cursorMode ? Int(dx / cursorStep) : 0
+            if n != 0 {
+                delegate?.kbCursor(n)
+                cursorAnchorX += CGFloat(n) * cursorStep
+            }
+            return
+        }
         // Anchor a future popup to the finger's position when it opens, even after a small drift.
         popupStartX = p.x
         guard let a = active, keys[a].def.kind == .char else { return }
@@ -282,7 +301,7 @@ final class KeyboardView: UIView, UIInputViewAudioFeedback {
             longTimer?.invalidate()
             active = i
             popupStartX = p.x
-            if !keys[i].def.long.isEmpty { startLongTimer() }
+            if !keys[i].def.long.isEmpty { startLongTimer(keys[i].def) }
             setNeedsDisplay()
         }
     }
@@ -309,17 +328,19 @@ final class KeyboardView: UIView, UIInputViewAudioFeedback {
         let a = active
         let opts = popup
         let sel = popupSel
-        activeTouch = nil; active = nil; popup = nil
+        let slid = cursorMode
+        activeTouch = nil; active = nil; popup = nil; cursorMode = false
         setNeedsDisplay()
         guard commit, let i = a else { return }
         if let opts = opts { delegate?.kbText(cased(opts[sel])); return }
         let k = keys[i].def
         switch k.kind {
         case .char: delegate?.kbText(cased(k.text))
-        case .space: delegate?.kbText(" ")
+        case .space: if !slid { delegate?.kbText(" ") }
         case .shift: delegate?.kbShiftTap()
         case .symbols: delegate?.kbSymbols(true)
         case .letters: delegate?.kbSymbols(false)
+        case .page: delegate?.kbPage(k.text == "2")
         case .enter: delegate?.kbEnter()
         case .globe: delegate?.kbGlobe(from: self, with: event)
         case .backspace: break
