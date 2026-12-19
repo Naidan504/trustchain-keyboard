@@ -22,9 +22,11 @@ const description = `TrustChain Keyboard is a Mongolian Cyrillic keyboard for iP
 
 Mongolian has 35 letters, so the standard Mongolian keyboard crams 12 small keys into each row. TrustChain Keyboard puts the letters you use most on the same 26 keys, the same size and in the same places as the English keyboard, so switching keyboards moves nothing and your thumbs already know the distances. Less common letters are one long-press away:
 • Е → К   • Й → Ы   • Б → П
-• Д → Ю   • Ч → Я   • Ь → В, Ъ
+• Д → В   • Ч → Я   • Ь → Ю, В, Ъ
 
-Hold a key, slide to the letter, release. That's it.
+Hold a key, slide to the letter, release. Or just type the key and let autocorrect pick the letter: when you tap space, near-miss keys are fixed from a built-in list of common Mongolian words (backspace right after undoes it).
+
+Numbers, symbols and the bottom row are the English keyboard's too. Slide on the space bar to move the cursor; double-tap space for a full stop.
 
 Works everywhere: messages, mail, notes, X, Facebook and any other app.
 
@@ -45,7 +47,7 @@ const versionText = {
   marketingUrl: URL,
 };
 // "What's New" is required for every version after the first; Apple rejects it on 1.0.
-const whatsNew = 'New layout: the same 26 keys, sizes and positions as the English iPhone keyboard, so nothing moves when you switch. Шинэ байрлал: англи гартай яг ижил хэмжээ, байрлалтай.';
+const whatsNew = 'Faster typing: autocorrect on space (on the phone, nothing sent), quicker long-press, Ь → Ю В Ъ and Д → В, slide on the space bar to move the cursor, numbers and symbols as on the English keyboard. Хурдан бичих: зай дарахад автоматаар засна, удаан дарах нь хурдан болсон, Ь → Ю В Ъ, Д → В, зайн товчоор курсор зөөнө.';
 const infoText = {
   subtitle: 'Mongolian keyboard, big keys',
   privacyPolicyUrl: `${URL}/privacy.html`,
